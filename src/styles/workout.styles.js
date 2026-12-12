@@ -5,21 +5,19 @@ const { width } = Dimensions.get('window');
 const isDesktop = Platform.OS === 'web' && width >= 768;
 
 export const COLORS = {
-   bgDark: '#b0e5e8', // slate-950
-     cardDark: '#d4fbfc', // slate-900
-     inputDark: '#d1e8e3',
-     borderDark: '#1e293b', // slate-800
-     borderFocus: '#0ea5e9', // sky-500
-
-
-
-      // Accents
-     primary: '#10b981', // sky-500
-     primaryHover: '#0284c7', // sky-600
-     primaryBorder: '#38bdf8', // sky-400
-     textPrimary: '#020617',
-     textSecondary: '#020617',
-     textMuted: '#475569',
+  bgDark: '#b0e5e8',
+  cardDark: '#d4fbfc',
+  inputDark: '#d1e8e3',
+  borderDark: '#1e293b',
+  borderFocus: '#0ea5e9',
+  primary: '#10b981',
+  primaryHover: '#0284c7',
+  primaryBorder: '#38bdf8',
+  textPrimary: '#020617',
+  textSecondary: '#020617',
+  textMuted: '#475569',
+  orangeText: '#f97316',
+  emeraldText: '#10b981',
 };
 
 export const styles = StyleSheet.create({

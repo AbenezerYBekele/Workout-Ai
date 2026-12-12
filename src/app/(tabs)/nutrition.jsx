@@ -23,7 +23,7 @@ import { doc, getDoc } from 'firebase/firestore';
 import { db } from '../../services/firebase'; // Adjust to '../../../services/firebase' if src/app/(tabs)
 import { useAuth } from '../../context/AuthContext';
 import { useUserStore } from '../../store/useUserStore';
-import { fetchAIMealPlan } from '../../services/aiService';
+import { generateMealPlan } from '../../services/aiService';
 import { styles, COLORS } from '../../styles/nutrition.styles.js';
 
 /**
@@ -231,25 +231,26 @@ export default function NutritionScreen() {
   const [checkedGroceryItems, setCheckedGroceryItems] = useState({});
 
   useEffect(() => {
-    loadMealPlan();
-  }, [user]);
-
-  const loadMealPlan = async () => {
     if (!user) return;
-    setLoading(true);
-    try {
-      const docRef = doc(db, 'users', user.uid, 'meals', 'current_plan');
-      const docSnap = await getDoc(docRef);
+    let cancelled = false;
 
-      if (docSnap.exists()) {
-        setMealData(docSnap.data());
+    const loadMealPlan = async () => {
+      setLoading(true);
+      try {
+        const docSnap = await getDoc(doc(db, 'users', user.uid, 'meals', 'current_plan'));
+        if (!cancelled && docSnap.exists()) setMealData(docSnap.data());
+      } catch (error) {
+        console.error('Error loading meal plan:', error);
+      } finally {
+        if (!cancelled) setLoading(false);
       }
-    } catch (error) {
-      console.error('Error loading meal plan:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
+    };
+
+    loadMealPlan();
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
 
   const handleGenerateMealPlan = async () => {
     if (!userProfile) {
@@ -259,8 +260,10 @@ export default function NutritionScreen() {
 
     setGenerating(true);
     try {
-      const response = await fetchAIMealPlan(userProfile);
-      setMealData(response.plan);
+      const plan = await generateMealPlan(user.uid, userProfile);
+      setMealData(plan);
+      setExpandedMeal(null);
+      setCheckedGroceryItems({});
       Alert.alert('Success 🎉', 'New personalized meal plan generated!');
     } catch (error) {
       console.error('Error generating meal plan:', error);

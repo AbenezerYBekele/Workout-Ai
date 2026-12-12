@@ -1,4 +1,3 @@
-// services/firebase.js
 import { Platform } from 'react-native';
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import {
@@ -9,7 +8,7 @@ import {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getFirestore } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
-import { getAI } from 'firebase/ai'; // Firebase AI Logic SDK — remove this import + the `ai` export below if you aren't using it
+import { getAI } from 'firebase/ai';
 
 const firebaseConfig = {
   apiKey: process.env.EXPO_PUBLIC_FIREBASE_API_KEY,
@@ -40,7 +39,8 @@ if (Platform.OS === 'web') {
     auth = initializeAuth(app, {
       persistence: getReactNativePersistence(AsyncStorage),
     });
-  } catch (error) {
+  } catch {
+    // Already initialized (e.g. Fast Refresh) — reuse the existing instance.
     auth = getAuth(app);
   }
 }
@@ -48,16 +48,11 @@ if (Platform.OS === 'web') {
 export { auth };
 export const db = getFirestore(app);
 export const storage = getStorage(app);
-export const ai = getAI(app); // optional — see note on the import above
+// Firebase AI Logic: proxies Gemini requests so no AI API key ships in the app.
+export const ai = getAI(app);
 
-// Dev sanity check without leaking the actual key value
-if (__DEV__) {
-  console.log(
-    'Firebase config loaded:',
-    firebaseConfig.apiKey ? 'API key present ✅' : 'API key MISSING ❌',
-    '| projectId:',
-    firebaseConfig.projectId
-  );
+if (__DEV__ && (!firebaseConfig.apiKey || !firebaseConfig.projectId)) {
+  console.warn('Firebase config is missing. Copy .env.example to .env and fill it in.');
 }
 
 export default app;
