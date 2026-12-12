@@ -1,107 +1,84 @@
-// src/services/aiService.js (or services/aiService.js)
-import { ai } from './firebase'; // Imports initialized AI instance from services/firebase.js
 import { getGenerativeModel } from 'firebase/ai';
+import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 
-// gemini-2.0-flash was shut down by Google on June 1, 2026 (zero quota, all requests fail).
-// gemini-3.1-flash-lite is the direct replacement Firebase recommends for it.
-const MODEL_NAME = 'gemini-3.1-flash-lite';
+import { ai, db } from './firebase';
+import { mealPlanSchema, workoutPlanSchema } from './ai/schemas';
+import { parseMealPlan, parseWorkoutPlan } from './ai/parse';
+import {
+  buildCoachSystemInstruction,
+  buildMealPlanPrompt,
+  buildWorkoutPrompt,
+  toChatHistory,
+} from './ai/prompts';
 
-// 1. Generate AI Workout Plan via Firebase AI Logic
-export const fetchAIWorkout = async (userProfile) => {
-  try {
-    const model = getGenerativeModel(ai, { model: MODEL_NAME });
+/**
+ * All Gemini calls go through Firebase AI Logic: the Gemini API key lives on
+ * Firebase's proxy, never in the app bundle, and requests are tied to this
+ * Firebase project (protect them further with App Check before launch).
+ */
+export const MODEL_NAME = 'gemini-3.1-flash-lite';
 
-    const prompt = `Act as an expert fitness trainer. Return ONLY a valid raw JSON object matching this exact structure with no markdown wrapping:
-    {
-      "summary": "Full body routine",
-      "weeklyCaloriesBurnEstimate": 1500,
-      "workoutPlan": [
-        {
-          "day": "Day 1 - Push",
-          "title": "Chest & Triceps Focus",
-          "durationMinutes": 45,
-          "exercises": [
-            {
-              "name": "Dumbbell Press",
-              "sets": 3,
-              "reps": "10-12",
-              "restPeriodSecs": 60,
-              "instructions": "Keep elbows at 45 degrees",
-              "alternativeExercise": "Push-ups"
-            }
-          ]
-        }
-      ]
-    }
+function jsonModel(responseSchema, systemInstruction) {
+  return getGenerativeModel(ai, {
+    model: MODEL_NAME,
+    systemInstruction,
+    generationConfig: {
+      responseMimeType: 'application/json',
+      responseSchema,
+      temperature: 0.7,
+    },
+  });
+}
 
-    User Profile: Goal: ${userProfile?.goal || "Fitness"}, Level: ${userProfile?.fitnessLevel || "Beginner"}, Frequency: ${userProfile?.workoutDaysPerWeek || 3} days/week, Equipment: ${userProfile?.availableEquipment?.join(", ") || "Bodyweight"}.`;
+/**
+ * Generates a workout plan, validates it, and saves it as
+ * users/{uid}/workouts/current_plan. Returns the saved plan.
+ */
+export async function generateWorkoutPlan(uid, userProfile) {
+  const model = jsonModel(
+    workoutPlanSchema,
+    'You are an expert certified strength and conditioning coach.'
+  );
+  const result = await model.generateContent(buildWorkoutPrompt(userProfile));
+  const plan = parseWorkoutPlan(result.response.text());
 
-    const result = await model.generateContent(prompt);
-    const text = result.response.text();
-    const cleanJsonText = text.replace(/```json|```/g, "").trim();
-    const parsedData = JSON.parse(cleanJsonText);
+  await setDoc(doc(db, 'users', uid, 'workouts', 'current_plan'), {
+    ...plan,
+    model: MODEL_NAME,
+    createdAt: serverTimestamp(),
+  });
+  return plan;
+}
 
-    return { plan: parsedData };
-  } catch (error) {
-    console.error("Firebase AI Logic Workout Error:", error);
-    throw error;
-  }
-};
+/**
+ * Generates a one-day meal plan, validates it, and saves it as
+ * users/{uid}/meals/current_plan. Returns the saved plan.
+ */
+export async function generateMealPlan(uid, userProfile) {
+  const model = jsonModel(mealPlanSchema, 'You are an expert registered sports dietitian.');
+  const result = await model.generateContent(buildMealPlanPrompt(userProfile));
+  const plan = parseMealPlan(result.response.text());
 
-// 2. Generate AI Meal Plan via Firebase AI Logic
-export const fetchAIMealPlan = async (userProfile) => {
-  try {
-    const model = getGenerativeModel(ai, { model: MODEL_NAME });
+  await setDoc(doc(db, 'users', uid, 'meals', 'current_plan'), {
+    ...plan,
+    model: MODEL_NAME,
+    createdAt: serverTimestamp(),
+  });
+  return plan;
+}
 
-    const prompt = `Act as a sports nutritionist. Return ONLY a valid raw JSON object matching this exact structure with no markdown wrapping:
-    {
-      "dailyCalories": 2200,
-      "macros": { "proteinGrams": 150, "carbsGrams": 200, "fatsGrams": 60 },
-      "waterIntakeLiters": 3.0,
-      "meals": [
-        {
-          "mealType": "Breakfast",
-          "name": "Oatmeal with Whey Protein & Berries",
-          "calories": 450,
-          "ingredients": ["Oats", "Whey Protein", "Blueberries"],
-          "recipeInstructions": "Mix oats with milk, microwave, and top with protein & berries."
-        }
-      ],
-      "groceryList": ["Oats", "Whey Protein", "Blueberries", "Almond Milk"]
-    }
-
-    User Profile: Target Weight: ${userProfile?.targetWeightKg || 70}kg, Goal: ${userProfile?.goal || "Weight loss"}, Diet Restrictions: ${userProfile?.dietaryRestrictions?.join(", ") || "None"}.`;
-
-    const result = await model.generateContent(prompt);
-    const text = result.response.text();
-    const cleanJsonText = text.replace(/```json|```/g, "").trim();
-    const parsedData = JSON.parse(cleanJsonText);
-
-    return { plan: parsedData };
-  } catch (error) {
-    console.error("Firebase AI Logic Meal Error:", error);
-    throw error;
-  }
-};
-
-// 3. Ask AI Coach via Firebase AI Logic
-export const fetchAICoachReply = async (message, userProfile) => {
-  try {
-    const model = getGenerativeModel(ai, { model: MODEL_NAME });
-
-    const prompt = `You are Coach Max, an encouraging personal fitness AI coach.
-    Client Context: Goal: ${userProfile?.goal || "Overall fitness"}, Weight: ${userProfile?.weightKg || "N/A"}kg.
-
-    User Question: "${message}"
-
-    Provide a direct, motivating answer under 120 words.`;
-
-    const result = await model.startChat().sendMessage(prompt);
-    const replyText = result.response.text();
-
-    return { reply: replyText, timestamp: new Date().toISOString() };
-  } catch (error) {
-    console.error("Firebase AI Logic Coach Error:", error);
-    throw error;
-  }
-};
+/**
+ * Sends `message` to the coach with the prior conversation as context.
+ * @param {string} message - the new user message
+ * @param {object} userProfile
+ * @param {{sender: 'ai'|'user', text: string}[]} previousMessages - excluding `message`
+ */
+export async function askCoach(message, userProfile, previousMessages = []) {
+  const model = getGenerativeModel(ai, {
+    model: MODEL_NAME,
+    systemInstruction: buildCoachSystemInstruction(userProfile),
+  });
+  const chat = model.startChat({ history: toChatHistory(previousMessages) });
+  const result = await chat.sendMessage(message);
+  return result.response.text().trim();
+}

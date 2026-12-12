@@ -1,121 +1,80 @@
-// ============================================================================
-// 1. FIREBASE & WEB API POLYFILLS (MUST BE AT THE VERY TOP BEFORE ANY IMPORTS)
-// ============================================================================
+import '../polyfills';
 
-// Polyfill DOMException
-if (typeof globalThis.DOMException === 'undefined') {
-  globalThis.DOMException = class DOMException extends Error {
-    constructor(message, name) {
-      super(message);
-      this.name = name || 'Error';
-    }
-  };
-}
-
-// Polyfill AbortSignal.any (Required for Firebase AI / Gemini)
-if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.any !== 'function') {
-  AbortSignal.any = function (signals) {
-    const controller = new AbortController();
-
-    for (const signal of signals) {
-      if (!signal) continue;
-
-      if (signal.aborted) {
-        controller.abort(signal.reason);
-        return controller.signal;
-      }
-
-      signal.addEventListener(
-        'abort',
-        () => controller.abort(signal.reason),
-        { once: true }
-      );
-    }
-
-    return controller.signal;
-  };
-}
-
-// ============================================================================
-// 2. IMPORTS & APP LOGIC
-// ============================================================================
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Stack, useRouter, useSegments } from 'expo-router';
-import { ActivityIndicator, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
-import { AuthProvider, useAuth } from './../context/AuthContext';
+import { AuthProvider, useAuth } from '../context/AuthContext';
 import { doc, getDoc } from 'firebase/firestore';
-import { db } from './../services/firebase';
-import { useUserStore } from './../store/useUserStore';
+import { db } from '../services/firebase';
+import { useUserStore } from '../store/useUserStore';
 
 function RootLayoutNav() {
-  const { user, loading } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const router = useRouter();
-  const segments = useSegments(); // Tracks current route segments (e.g., ['login'], ['onboarding'], ['(tabs)'])
+  const segments = useSegments(); // e.g. ['login'], ['onboarding'], ['(tabs)', 'workout']
 
+  const userProfile = useUserStore((state) => state.userProfile);
   const setUserProfile = useUserStore((state) => state.setUserProfile);
+  const clearUserProfile = useUserStore((state) => state.clearUserProfile);
 
+  // uid whose profile has finished loading (null = not loaded yet). Tracking
+  // the uid rather than a boolean means a different account signing in is
+  // never routed using the previous account's profile.
+  const [profileLoadedFor, setProfileLoadedFor] = useState(null);
+  const [profileError, setProfileError] = useState(null);
+
+  // 1. Load the Firestore profile once per signed-in user (not on every navigation).
   useEffect(() => {
-    if (loading) return;
+    if (authLoading) return;
+    if (!user) {
+      clearUserProfile();
+      setProfileLoadedFor(null);
+      return;
+    }
 
-    let isMounted = true; // Prevent state updates on unmounted components
-
-    const checkUserStatusAndNavigate = async () => {
-      // 1. Unauthenticated User
-      if (!user) {
-        if (segments[0] !== 'login' && segments[0] !== 'register') {
-          router.replace('/login');
-        }
-        return;
-      }
-
-      try {
-        // 2. Authenticated User: Read profile from Firestore
-        const userDocRef = doc(db, 'users', user.uid);
-        const userSnap = await getDoc(userDocRef);
-
-        if (!isMounted) return; // Cancel if component unmounted mid-request
-
-        if (userSnap.exists()) {
-          const profile = userSnap.data();
-          setUserProfile(profile);
-
-          if (profile.onboardingCompleted) {
-            // User completed onboarding -> Redirect to main app
-            if (segments[0] !== '(tabs)') {
-              router.replace('/(tabs)');
-            }
-          } else {
-            // Profile exists, but onboarding is incomplete
-            if (segments[0] !== 'onboarding') {
-              router.replace('/onboarding');
-            }
-          }
-        } else {
-          // No Firestore document exists yet
-          if (segments[0] !== 'onboarding') {
-            router.replace('/onboarding');
-          }
-        }
-      } catch (error) {
-        console.error('Error fetching user profile in layout:', error);
-        if (isMounted && segments[0] !== 'login') {
-          router.replace('/login');
-        }
-      }
-    };
-
-    checkUserStatusAndNavigate();
+    let cancelled = false;
+    setProfileError(null);
+    getDoc(doc(db, 'users', user.uid))
+      .then((snap) => {
+        if (cancelled) return;
+        if (snap.exists()) setUserProfile(snap.data());
+        else clearUserProfile();
+        setProfileLoadedFor(user.uid);
+      })
+      .catch((error) => {
+        if (cancelled) return;
+        console.error('Error fetching user profile:', error);
+        setProfileError(error);
+      });
 
     return () => {
-      isMounted = false; // Cleanup flag
+      cancelled = true;
     };
-  }, [user, loading, segments]);
+  }, [user, authLoading, setUserProfile, clearUserProfile]);
 
-  // Loading Screen while evaluating Auth and Firestore state
-  if (loading) {
+  // 2. Route guard: send the user to the one place they're allowed to be.
+  const profileReady = !!user && profileLoadedFor === user.uid;
+  useEffect(() => {
+    if (authLoading) return;
+    const current = segments[0];
+
+    if (!user || profileError) {
+      if (current !== 'login' && current !== 'register') router.replace('/login');
+      return;
+    }
+    if (!profileReady) return;
+
+    if (userProfile?.onboardingCompleted) {
+      if (current !== '(tabs)') router.replace('/(tabs)');
+    } else if (current !== 'onboarding') {
+      router.replace('/onboarding');
+    }
+  }, [user, authLoading, profileReady, profileError, userProfile, segments, router]);
+
+  if (authLoading || (user && !profileReady && !profileError)) {
     return (
-      <View className="flex-1 justify-center items-center bg-slate-900">
+      <View style={styles.loading}>
         <ActivityIndicator size="large" color="#38bdf8" />
       </View>
     );
@@ -130,6 +89,10 @@ function RootLayoutNav() {
     </Stack>
   );
 }
+
+const styles = StyleSheet.create({
+  loading: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#0f172a' },
+});
 
 export default function RootLayout() {
   return (

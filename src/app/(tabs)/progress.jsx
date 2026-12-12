@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 import {
   View,
   Text,
@@ -16,9 +16,10 @@ import * as ImagePicker from 'expo-image-picker';
 import { collection, addDoc, getDocs, query, orderBy } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { TrendingUp, Camera } from 'lucide-react-native';
-import { db, storage, auth } from '../../services/firebase';
+import { db, storage } from '../../services/firebase';
 import { useAuth } from '../../context/AuthContext';
 import { styles, COLORS } from '../../styles/progress.styles';
+import { KG_PER_LB } from '../../utils/units';
 
 export default function ProgressScreen() {
   const { user } = useAuth();
@@ -30,11 +31,7 @@ export default function ProgressScreen() {
   const [caloriesBurned, setCaloriesBurned] = useState('');
   const [photoUri, setPhotoUri] = useState(null);
 
-  useEffect(() => {
-    fetchProgressLogs();
-  }, [user]);
-
-  const fetchProgressLogs = async () => {
+  const fetchProgressLogs = useCallback(async () => {
     if (!user) return;
     setLoading(true);
     try {
@@ -53,7 +50,11 @@ export default function ProgressScreen() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [user]);
+
+  useEffect(() => {
+    fetchProgressLogs();
+  }, [fetchProgressLogs]);
 
   const pickImage = async () => {
     const result = await ImagePicker.launchImageLibraryAsync({
@@ -83,7 +84,7 @@ export default function ProgressScreen() {
     const filename = `progress_photos/${user.uid}/${Date.now()}.jpg`;
     const storageRef = ref(storage, filename);
 
-    await uploadBytes(storageRef, blob);
+    await uploadBytes(storageRef, blob, { contentType: 'image/jpeg' });
 
     if (blob.close) blob.close();
 
@@ -91,8 +92,9 @@ export default function ProgressScreen() {
   };
 
   const handleSaveLog = async () => {
-    if (!weightLbs) {
-      Alert.alert('Incomplete', 'Please enter your current weight.');
+    const lbsValue = Number(weightLbs);
+    if (!Number.isFinite(lbsValue) || lbsValue < 50 || lbsValue > 700) {
+      Alert.alert('Check your weight', 'Please enter your current weight in pounds (50–700).');
       return;
     }
 
@@ -103,12 +105,10 @@ export default function ProgressScreen() {
         uploadedPhotoUrl = await uploadPhoto(photoUri);
       }
 
-      const lbsValue = Number(weightLbs);
-
       const newLog = {
         weightLbs: lbsValue,
-        weightKg: Number((lbsValue / 2.20462).toFixed(2)),
-        caloriesBurned: Number(caloriesBurned) || 0,
+        weightKg: Number((lbsValue * KG_PER_LB).toFixed(2)),
+        caloriesBurned: Math.max(0, Math.round(Number(caloriesBurned) || 0)),
         photoURL: uploadedPhotoUrl,
         date: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
         createdAt: new Date().toISOString(),
@@ -143,20 +143,20 @@ export default function ProgressScreen() {
     ? Math.min(Dimensions.get('window').width - 64, 600)
     : Dimensions.get('window').width - 64;
 
-  const primaryColor = COLORS?.primary || '#38bdf8';
-  const textMutedColor = COLORS?.textMuted || '#64748b';
+  const primaryColor = COLORS.primary;
+  const textMutedColor = COLORS.textMuted;
 
   return (
-    <View style={styles?.container}>
-      <ScrollView contentContainerStyle={styles?.scrollContent} showsVerticalScrollIndicator={false}>
-        <Text style={styles?.heading}>Progress Tracking </Text>
-        <Text style={styles?.subheading}>Monitor weight trends and physical transformation.</Text>
+    <View style={styles.container}>
+      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+        <Text style={styles.heading}>Progress Tracking </Text>
+        <Text style={styles.subheading}>Monitor weight trends and physical transformation.</Text>
 
         {/* Chart */}
-        <View style={styles?.card}>
-          <View style={styles?.cardTitleRow}>
+        <View style={styles.card}>
+          <View style={styles.cardTitleRow}>
             <TrendingUp color={primaryColor} size={18} />
-            <Text style={styles?.cardTitle}>Weight History (lbs)</Text>
+            <Text style={styles.cardTitle}>Weight History (lbs)</Text>
           </View>
 
           {loading ? (
@@ -189,16 +189,16 @@ export default function ProgressScreen() {
         </View>
 
         {/* Log Form */}
-        <View style={styles?.card}>
-          <Text style={[styles?.cardTitle, { marginBottom: 12, marginLeft: 0 }]}>
+        <View style={styles.card}>
+          <Text style={[styles.cardTitle, { marginBottom: 12, marginLeft: 0 }]}>
             Log Daily Metrics
           </Text>
 
-          <View style={styles?.formRow}>
-            <View style={styles?.inputGroup}>
-              <Text style={styles?.label}>Weight (lbs)</Text>
+          <View style={styles.formRow}>
+            <View style={styles.inputGroup}>
+              <Text style={styles.label}>Weight (lbs)</Text>
               <TextInput
-                style={styles?.input}
+                style={styles.input}
                 placeholder="e.g. 165.5"
                 placeholderTextColor={textMutedColor}
                 keyboardType="numeric"
@@ -206,10 +206,10 @@ export default function ProgressScreen() {
                 onChangeText={setWeightLbs}
               />
             </View>
-            <View style={styles?.inputGroup}>
-              <Text style={styles?.label}>Calories Burned</Text>
+            <View style={styles.inputGroup}>
+              <Text style={styles.label}>Calories Burned</Text>
               <TextInput
-                style={styles?.input}
+                style={styles.input}
                 placeholder="e.g. 450"
                 placeholderTextColor={textMutedColor}
                 keyboardType="numeric"
@@ -219,17 +219,17 @@ export default function ProgressScreen() {
             </View>
           </View>
 
-          <TouchableOpacity style={styles?.photoButton} onPress={pickImage} activeOpacity={0.8}>
+          <TouchableOpacity style={styles.photoButton} onPress={pickImage} activeOpacity={0.8}>
             <Camera color={primaryColor} size={18} />
-            <Text style={styles?.photoButtonText}>
+            <Text style={styles.photoButtonText}>
               {photoUri ? 'Photo Selected ✅' : 'Add Progress Photo'}
             </Text>
           </TouchableOpacity>
 
-          {photoUri && <Image source={{ uri: photoUri }} style={styles?.previewImage} />}
+          {photoUri && <Image source={{ uri: photoUri }} style={styles.previewImage} />}
 
           <TouchableOpacity
-            style={styles?.submitButton}
+            style={styles.submitButton}
             onPress={handleSaveLog}
             disabled={saving}
             activeOpacity={0.8}
@@ -237,7 +237,7 @@ export default function ProgressScreen() {
             {saving ? (
               <ActivityIndicator color="#030712" />
             ) : (
-              <Text style={styles?.submitButtonText}>+ Save Progress Entry</Text>
+              <Text style={styles.submitButtonText}>+ Save Progress Entry</Text>
             )}
           </TouchableOpacity>
         </View>

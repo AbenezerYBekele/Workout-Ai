@@ -13,49 +13,12 @@ import {
 } from 'react-native';
 import { doc, setDoc } from 'firebase/firestore';
 import { useRouter } from 'expo-router';
-import {
-  Ruler,
-  Target,
-  Dumbbell,
-  ArrowRight,
-  CheckCircle2,
-  Sparkles,
-} from 'lucide-react-native';
-import { db } from './../services/firebase';
+import { ArrowRight, CheckCircle2 } from 'lucide-react-native';
+import { db } from '../services/firebase';
 import { useAuth } from '../context/AuthContext';
 import { useUserStore } from '../store/useUserStore';
 import { styles, COLORS } from '../styles/onboarding.styles';
-
-/**
- * Unit conversion helpers.
- * The UI is Imperial-only (feet/inches, pounds), but we still convert to
- * metric (cm / kg) before saving so any calorie/strength calculations that
- * expect metric inputs elsewhere in the app keep working unchanged.
- */
-const CM_PER_INCH = 2.54;
-const KG_PER_LB = 0.45359237;
-
-const feetInchesToCm = (feet, inches) => {
-  const ft = parseFloat(feet) || 0;
-  const inch = parseFloat(inches) || 0;
-  if (!ft && !inch) return '';
-  return String(Math.round((ft * 12 + inch) * CM_PER_INCH));
-};
-
-const lbsToKg = (lbsValue) => {
-  const lbs = parseFloat(lbsValue);
-  if (!lbs || lbs <= 0) return '';
-  return String(Math.round(lbs * KG_PER_LB));
-};
-
-// Parses a single free-text height field (e.g. 5'9", 5' 9, 5 9, 5ft9in)
-// into separate feet/inches values.
-const parseHeightInput = (text) => {
-  const cleaned = (text || '').replace(/["”]/g, '').trim();
-  const match = cleaned.match(/(\d+)\s*(?:'|ft)?\s*(\d+)?/i);
-  if (!match) return { feet: '', inches: '' };
-  return { feet: match[1] || '', inches: match[2] || '0' };
-};
+import { feetInchesToCm, lbsToKg, parseHeightInput } from '../utils/units';
 
 /**
  * Sub-component: Progress Bar Header
@@ -416,7 +379,7 @@ export default function OnboardingScreen() {
             <View>
               <Text style={styles.stepHeading}>Schedule & Gear 🏋️‍♂️</Text>
               <Text style={styles.stepSubheading}>
-                Specify your gear so the AI avoids recommending exercises you can't perform.
+                Specify your gear so the AI avoids recommending exercises you can&apos;t perform.
               </Text>
 
               {/* Equipment Multi-select */}

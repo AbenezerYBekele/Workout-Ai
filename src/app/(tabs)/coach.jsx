@@ -1,5 +1,5 @@
 // src/app/(tabs)/coach.jsx
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -13,8 +13,11 @@ import {
 import { Send, Bot, User } from 'lucide-react-native';
 
 import { useUserStore } from '../../store/useUserStore';
-import { fetchAICoachReply } from '../../services/aiService';
+import { askCoach } from '../../services/aiService';
 import { styles, COLORS } from '../../styles/coach.styles';
+
+let messageCounter = 0;
+const nextId = () => `${Date.now()}-${messageCounter++}`;
 
 export default function CoachScreen() {
   const userProfile = useUserStore((state) => state.userProfile);
@@ -24,46 +27,37 @@ export default function CoachScreen() {
       id: '1',
       sender: 'ai',
       text: `Hello! I'm Coach Max 🏋️‍♂️. How can I help you reach your ${
-        userProfile?.goal ? userProfile.goal.replace('_', ' ') : 'fitness'
+        userProfile?.goal ? userProfile.goal.replace(/_/g, ' ') : 'fitness'
       } goals today?`,
     },
   ]);
   const [inputText, setInputText] = useState('');
   const [loading, setLoading] = useState(false);
+  const listRef = useRef(null);
 
   const handleSendMessage = async () => {
-    if (!inputText.trim()) return;
+    const text = inputText.trim();
+    if (!text || loading) return;
 
-    const userMessage = {
-      id: Date.now().toString(),
-      sender: 'user',
-      text: inputText.trim(),
-    };
+    // Prior turns (excluding error notices) give the coach conversation memory.
+    const history = messages.filter((m) => !m.isError);
+    const userMessage = { id: nextId(), sender: 'user', text };
 
     setMessages((prev) => [...prev, userMessage]);
     setInputText('');
     setLoading(true);
 
     try {
-      const response = await fetchAICoachReply(
-        userMessage.text,
-        userProfile
-      );
-
-      const aiReply = {
-        id: (Date.now() + 1).toString(),
-        sender: 'ai',
-        text: response.reply,
-      };
-
-      setMessages((prev) => [...prev, aiReply]);
+      const reply = await askCoach(text, userProfile, history);
+      setMessages((prev) => [...prev, { id: nextId(), sender: 'ai', text: reply }]);
     } catch (error) {
       console.error('Error in AI Coach:', error);
       setMessages((prev) => [
         ...prev,
         {
-          id: Date.now().toString(),
+          id: nextId(),
           sender: 'ai',
+          isError: true,
           text: 'Sorry, I ran into an error connecting. Please try again!',
         },
       ]);
@@ -84,6 +78,8 @@ export default function CoachScreen() {
         </View>
 
         <FlatList
+          ref={listRef}
+          onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: true })}
           data={messages}
           keyExtractor={(item) => item.id}
           showsVerticalScrollIndicator={false}
@@ -121,6 +117,8 @@ export default function CoachScreen() {
             placeholderTextColor={COLORS.textMuted}
             value={inputText}
             onChangeText={setInputText}
+            maxLength={500}
+            returnKeyType="send"
             onSubmitEditing={handleSendMessage}
           />
 
