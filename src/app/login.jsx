@@ -30,9 +30,10 @@ import {
   Flame,
   TrendingUp,
 } from 'lucide-react-native';
-import { auth } from './../services/firebase';
+import { auth } from '../services/firebase';
 import { styles, COLORS } from '../styles/login.styles';
-import { useGoogleAuth } from '../hooks/useGoogleAuth';
+import { isGoogleSignInConfigured } from '../hooks/useGoogleAuth';
+import GoogleSignInButton from '../components/GoogleSignInButton';
 
 /**
  * Helper: Map Firebase Auth error codes to user-friendly messages
@@ -153,12 +154,6 @@ export default function LoginScreen() {
     setSuccessMessage('');
   };
 
-  // Google Sign-In (native-compatible, via expo-auth-session)
-  const promptGoogleLogin = useGoogleAuth(
-    (code) => setErrorMessage(mapAuthError(code) || 'Google Sign-In failed.'),
-    setGoogleLoading
-  );
-
   // 1. Email / Password Sign In
   const handleLogin = async () => {
     clearNotifications();
@@ -183,20 +178,14 @@ export default function LoginScreen() {
     setGuestLoading(true);
     try {
       await signInAnonymously(auth);
-    } catch (error) {
+    } catch {
       setErrorMessage('Failed to sign in as guest. Please try again.');
     } finally {
       setGuestLoading(false);
     }
   };
 
-  // 3. Google Sign In
-  const handleGoogleLogin = () => {
-    clearNotifications();
-    promptGoogleLogin();
-  };
-
-  // 4. Password Reset
+  // 3. Password Reset
   const handleForgotPassword = async () => {
     clearNotifications();
     if (!email.trim()) {
@@ -389,36 +378,25 @@ export default function LoginScreen() {
               </TouchableOpacity>
             </View>
 
-            {/* Divider */}
-            <View style={styles.dividerRow}>
-              <View style={styles.dividerLine} />
-              <Text style={styles.dividerText}>Or continue with</Text>
-              <View style={styles.dividerLine} />
-            </View>
+            {/* Social login: only shown when a Google client ID is configured */}
+            {isGoogleSignInConfigured() && (
+              <>
+                <View style={styles.dividerRow}>
+                  <View style={styles.dividerLine} />
+                  <Text style={styles.dividerText}>Or continue with</Text>
+                  <View style={styles.dividerLine} />
+                </View>
 
-            {/* Social Logins */}
-            <View style={styles.socialGrid}>
-              <TouchableOpacity
-                style={styles.socialButton}
-                onPress={handleGoogleLogin}
-                disabled={anyLoading}
-                activeOpacity={0.8}
-              >
-                {googleLoading ? (
-                  <ActivityIndicator color={COLORS.primary} size="small" />
-                ) : (
-                  <Text style={styles.socialButtonText}>Google</Text>
-                )}
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.socialButton}
-                onPress={() => setErrorMessage('Apple Sign-In requires native iOS credentials.')}
-                disabled={anyLoading}
-                activeOpacity={0.8}
-              >
-                <Text style={styles.socialButtonText}>Apple</Text>
-              </TouchableOpacity>
-            </View>
+                <View style={styles.socialGrid}>
+                  <GoogleSignInButton
+                    disabled={anyLoading}
+                    onPress={clearNotifications}
+                    onLoadingChange={setGoogleLoading}
+                    onError={(code) => setErrorMessage(mapAuthError(code) || 'Google Sign-In failed.')}
+                  />
+                </View>
+              </>
+            )}
 
             {/* Footer Registration Link */}
             <View style={styles.switchRow}>

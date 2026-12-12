@@ -1,12 +1,18 @@
-// src/app/index.jsx
 import React from 'react';
-import { View, ActivityIndicator } from 'react-native';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
+/**
+ * Entry route. Shown only for a moment: the root layout redirects to /login,
+ * /onboarding or /(tabs) once auth state and the profile have loaded.
+ */
 export default function Index() {
-  // Your root _layout.jsx handles auto-redirecting to /login, /onboarding, or /(tabs)
   return (
-    <View className="flex-1 justify-center items-center bg-slate-900">
+    <View style={styles.container}>
       <ActivityIndicator size="large" color="#38bdf8" />
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  container: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#0f172a' },
+});
