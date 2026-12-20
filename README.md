@@ -1,4 +1,4 @@
-# Pulse AI: AI Fitness & Nutrition Coach
+# Workout Ai: AI Fitness & Nutrition Coach
 
 [![CI](https://github.com/AbenezerYBekele/Workout-Ai/actions/workflows/ci.yml/badge.svg)](https://github.com/AbenezerYBekele/Workout-Ai/actions/workflows/ci.yml)
 
